@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+*.iml
+.idea/
+# downloaded by scripts/fetch_deps.sh
+app/src/main/cpp/third_party/
+app/src/main/assets/fonts/
