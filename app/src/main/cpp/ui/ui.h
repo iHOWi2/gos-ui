@@ -3,7 +3,7 @@
 // One panel of white cards on a grey sheet, and under it a dock like the one in macOS: the page icons grow
 // under the finger (or the mouse) and shrink back when it leaves. Slide along the dock and let go to open a page.
 // Drag the title to move the menu, drag the corner to resize it, tap the minus to collapse it into a small button.
-// The menu opens with a splash screen: the hexagon logo draws itself in the blue-to-red gradient.
+// The full SVG wordmark appears on the splash screen and in the title bar; the collapsed button uses its compact symbol.
 // Everything is drawn with ImDrawList and read from ImGuiIO, so the only dependency is imgui.h.
 //
 // Minimal use:

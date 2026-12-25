@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 scripts/generate_logo.py --check
 
 CPP=app/src/main/cpp
 IMGUI="$CPP/third_party/imgui"

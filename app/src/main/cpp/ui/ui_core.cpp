@@ -1,5 +1,6 @@
 // Gos UI core: setup, theme, touch routing, the panel, the dock, the splash screen and their animations.
 #include "ui_internal.h"
+#include "ui_logo_data.h"
 
 namespace ui
 {
@@ -15,7 +16,7 @@ static const ImVec4 kRed(0.93f, 0.18f, 0.33f, 1);
 static const ImVec4 kBg[2] = { ImVec4(0.953f, 0.961f, 0.973f, 1), ImVec4(0.035f, 0.051f, 0.078f, 1) };
 static const ImVec4 kCard[2] = { ImVec4(1.000f, 1.000f, 1.000f, 1), ImVec4(0.082f, 0.110f, 0.153f, 1) };
 static const ImVec4 kFg[2] = { ImVec4(0.043f, 0.122f, 0.200f, 1), ImVec4(0.925f, 0.945f, 0.975f, 1) };
-static const float kFontUnits[F_Count] = { 10.5f, 13.5f, 18.0f, 14.0f, 30.0f };
+static const float kFontUnits[F_Count] = { 10.5f, 13.5f, 18.0f, 14.0f };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // maths, colour, per-widget state
@@ -267,15 +268,12 @@ bool FontsDirty() { return g.fontsDirty; }
 
 void AddFonts()
 {
-    // the splash wordmark is large, so its font carries only the letters it is made of
-    static const ImWchar kLogoRanges[] = { 0x0020, 0x0020, 0x0433, 0x0433, 0x0438, 0x0438, 0x043B, 0x043B, 0x043E, 0x043E, 0x0441, 0x0441, 0x0443, 0x0443, 0 };
     ImGuiIO& io = ImGui::GetIO();
     g.fontU = Unit(io.DisplaySize);
     for (int i = 0; i < F_Count; i++)
     {
         const bool title = i >= F_Title && g.fonts.title.data[0] && g.fonts.title.size[0] > 0;
         const FontFiles& f = title ? g.fonts.title : g.fonts.body;
-        const ImWchar* ranges = i == F_Logo ? kLogoRanges : g.fonts.ranges;
         ImFontConfig cfg;
         cfg.FontDataOwnedByAtlas = false;
         cfg.SizePixels = Max(8.0f, floorf(kFontUnits[i] * g.fontU + 0.5f));
@@ -284,7 +282,7 @@ void AddFonts()
             if (f.data[k] && f.size[k] > 0)
             {
                 cfg.MergeMode = g.font[i] != nullptr;       // later files fill in the glyphs the first one lacks
-                ImFont* font = io.Fonts->AddFontFromMemoryTTF((void*)f.data[k], f.size[k], cfg.SizePixels, &cfg, ranges);
+                ImFont* font = io.Fonts->AddFontFromMemoryTTF((void*)f.data[k], f.size[k], cfg.SizePixels, &cfg, g.fonts.ranges);
                 if (!g.font[i])
                     g.font[i] = font;
             }
@@ -357,51 +355,44 @@ void AccFill(const Rect& r, float rounding, float a, float lo, float hi)
     Shade(from, Acc(a), Acc2(a), lo, hi, false);
 }
 
-// The hexagon of the logo, open on the left where the wordmark sits. t 0..1 draws it on from its upper end.
-static void Logo(ImVec2 c, float r, float t, float alpha, float words)
+// SVG contours are baked once by scripts/generate_logo.py, including the hole in о.
+// Both the splash and the title use these same paths; font metrics cannot distort them.
+static void Logo(const logo_data::Mesh& mesh, ImVec2 pos, float width, float alpha)
 {
-    if (alpha <= 0.004f || r < 1)
+    if (alpha <= 0.004f || width < 1)
         return;
-    const ImU32 blue = ToU32(kAccent[0], 1.0f), red = ToU32(kRed, 1.0f);
-    const ImVec2 v[6] = { ImVec2(-0.866f, -0.5f), ImVec2(0, -1), ImVec2(0.866f, -0.5f), ImVec2(0.866f, 0.5f), ImVec2(0, 1), ImVec2(-0.866f, 0.5f) };
-    ImVec2 p[34];
-    float len[34];
-    int n = 0;
-    p[n++] = ImVec2(c.x + v[0].x * r, c.y + v[0].y * r);
-    for (int i = 1; i <= 4; i++)                    // round corners: a quadratic curve through each one
-        for (int k = 0; k < 8; k++)
-        {
-            const float s = k / 7.0f, w0 = (1 - s) * (1 - s) * 0.36f, w2 = s * s * 0.36f;
-            const float x = v[i].x + (v[i - 1].x - v[i].x) * w0 + (v[i + 1].x - v[i].x) * w2;
-            const float y = v[i].y + (v[i - 1].y - v[i].y) * w0 + (v[i + 1].y - v[i].y) * w2;
-            p[n++] = ImVec2(c.x + x * r, c.y + y * r);
-        }
-    p[n++] = ImVec2(c.x + v[5].x * r, c.y + v[5].y * r);
-    len[0] = 0;
-    for (int i = 1; i < n; i++)
-        len[i] = len[i - 1] + sqrtf((p[i].x - p[i - 1].x) * (p[i].x - p[i - 1].x) + (p[i].y - p[i - 1].y) * (p[i].y - p[i - 1].y));
-    const float upTo = len[n - 1] * Clamp01(t);
-    int m = 1;
-    while (m < n && len[m] <= upTo)
-        m++;
-    if (m < n && len[m] > len[m - 1])               // the last, partial segment
+    ImDrawList* dl = g.dl;
+    const float scale = width / mesh.width;
+    const ImVec2 uv = ImGui::GetIO().Fonts->TexUvWhitePixel;
+    for (int i = 0; i < mesh.pathCount; i++)
     {
-        const float f = (upTo - len[m - 1]) / (len[m] - len[m - 1]);
-        p[m] = ImVec2(p[m - 1].x + (p[m].x - p[m - 1].x) * f, p[m - 1].y + (p[m].y - p[m - 1].y) * f);
-        m++;
+        const logo_data::Path& path = mesh.paths[i];
+        dl->PrimReserve(path.indexCount, path.vertexCount);
+        const unsigned int base = dl->_VtxCurrentIdx;
+        const ImU32 color = Fade(path.color, alpha);
+        for (int k = 0; k < path.indexCount; k++)
+            dl->PrimWriteIdx((ImDrawIdx)(base + path.indices[k]));
+        for (int k = 0; k < path.vertexCount; k++)
+            dl->PrimWriteVtx(ImVec2(pos.x + path.vertices[k].x * scale, pos.y + path.vertices[k].y * scale), uv, color);
     }
-    if (m >= 2)
+    // A subpixel fringe follows only the outer contours, not internal mesh edges.
+    const float fringe = 0.55f;
+    for (int i = 0; i < mesh.edgeCount; i++)
     {
-        const int from = g.dl->VtxBuffer.Size;
-        g.dl->AddPolyline(p, m, IM_COL32(255, 255, 255, (int)(255 * Clamp01(alpha))), 0, Max(1.5f, 0.125f * r));
-        Shade(from, blue, red, c.y - 0.55f * r, c.y + 0.55f * r, true);
-    }
-    const float w = words > 0.004f ? TextSize(F_Logo, "услуги").x : 0.0f;
-    if (w > 0)
-    {
-        const float px = g.fontPx[F_Logo] * 1.56f * r / w, x = floorf(c.x - 0.93f * r);
-        g.dl->AddText(g.font[F_Logo], px, ImVec2(x, floorf(c.y - 0.20f * r - px * 0.86f)), Fade(blue, alpha * words), "гос");
-        g.dl->AddText(g.font[F_Logo], px, ImVec2(x, floorf(c.y + 0.16f * r - px * 0.86f)), Fade(red, alpha * words), "услуги");
+        const logo_data::Edge& edge = mesh.edges[i];
+        const ImVec2 a(pos.x + edge.a.x * scale, pos.y + edge.a.y * scale);
+        const ImVec2 b(pos.x + edge.b.x * scale, pos.y + edge.b.y * scale);
+        const ImVec2 offset(edge.outward.x * fringe, edge.outward.y * fringe);
+        dl->PrimReserve(6, 4);
+        const unsigned int base = dl->_VtxCurrentIdx;
+        const unsigned int indices[] = { 0, 1, 2, 0, 2, 3 };
+        for (unsigned int index : indices)
+            dl->PrimWriteIdx((ImDrawIdx)(base + index));
+        const ImU32 color = Fade(edge.color, alpha), clear = color & 0x00FFFFFFu;
+        dl->PrimWriteVtx(a, uv, color);
+        dl->PrimWriteVtx(b, uv, color);
+        dl->PrimWriteVtx(ImVec2(b.x + offset.x, b.y + offset.y), uv, clear);
+        dl->PrimWriteVtx(ImVec2(a.x + offset.x, a.y + offset.y), uv, clear);
     }
 }
 
@@ -878,22 +869,22 @@ static bool HeadButton(ImGuiID id, ImVec2 c, Icon icon)
     return Tapped(hit, Own_Header);
 }
 
-// Small logo, title of the open page and the collapse button. On a page change the old title leaves as the new one arrives.
+// Keep the complete wordmark visible; the active page sits on its own line below it.
 static void TitleBar(const Page* pages, const Rect& P)
 {
     const float u = g.u, t = g.switchT, a = g.alpha;
     const Rect H(P.a.x, P.a.y, P.b.x - 52 * u, P.a.y + kHead * u);
-    const float x = H.a.x + (kPad + 30) * u, y = H.mid().y - g.fontPx[F_Title] * 0.5f;
-    Logo(ImVec2(H.a.x + (kPad + 11) * u, H.mid().y), 11 * u, 1.0f, a, 0.0f);
+    const float x = H.a.x + kPad * u, y = H.a.y + 27 * u;
     PushClip(H);
+    Logo(logo_data::wordmark, ImVec2(x, H.a.y + 6 * u), 112 * u, a);
     if (g.prev >= 0 && t < 0.4f)
     {
         g.alpha = a * (1.0f - t / 0.4f);
-        Print(F_Title, ImVec2(x, y - g.switchDir * 10 * u * Ease(t / 0.4f)), Ink(1.0f), pages[g.prev].title);
+        Print(F_Small, ImVec2(x, y - g.switchDir * 5 * u * Ease(t / 0.4f)), Ink(0.65f), pages[g.prev].title);
     }
     const float come = g.prev >= 0 ? Ease((t - 0.25f) / 0.6f) : 1.0f;
     g.alpha = a * come;
-    Print(F_Title, ImVec2(x, y + g.switchDir * 10 * u * (1.0f - come)), Ink(1.0f), pages[g.page].title);
+    Print(F_Small, ImVec2(x, y + g.switchDir * 5 * u * (1.0f - come)), Ink(0.65f), pages[g.page].title);
     g.alpha = a;
     PopClip();
     if (HeadButton(0xD0720000u, ImVec2(P.b.x - 31 * u, P.a.y + 23 * u), Icon_Minus))
@@ -950,14 +941,18 @@ static void ScrollHints(const PageState& c, const Rect& view)
     }
 }
 
-// Splash screen inside the panel: the logo draws itself, the wordmark fades in, a small arc spins below.
+// Fade in the official wordmark without bending, stretching or substituting its letters.
 static void SplashScreen(const Rect& P, float alpha)
 {
-    const float u = g.u, t = g.splashT, r = Min(54 * u, Min(P.w(), P.h()) * 0.26f);
-    const ImVec2 c(P.mid().x + 0.03f * r, P.mid().y - 8 * u);
-    const float s = Clamp01(t / 0.95f);
-    Logo(c, r, s * s * (3 - 2 * s), alpha, Clamp01((t - 0.45f) / 0.45f));
-    g.dl->PathArcTo(ImVec2(P.mid().x, c.y + r + 34 * u), 7 * u, g.time * 7.0f, g.time * 7.0f + 1.7f, 12);
+    const float u = g.u, width = Min(204 * u, P.w() - 48 * u);
+    const float height = width * logo_data::wordmark.height / logo_data::wordmark.width;
+    const ImVec2 pos(P.mid().x - width * 0.5f, P.mid().y - height * 0.5f - 8 * u);
+    Logo(logo_data::wordmark, pos, width, alpha * Ease(g.splashT / 0.45f));
+    const char* caption = "Gos UI · неофициальное демо";
+    const ImVec2 text = TextSize(F_Small, caption);
+    Print(F_Small, ImVec2(P.mid().x - text.x * 0.5f, pos.y + height + 14 * u),
+          Ink(0.45f * alpha), caption);
+    g.dl->PathArcTo(ImVec2(P.mid().x, pos.y + height + 45 * u), 7 * u, g.time * 7.0f, g.time * 7.0f + 1.7f, 12);
     g.dl->PathStroke(ToU32(kAccent[1], alpha), 0, 2 * u);
 }
 
@@ -1027,7 +1022,8 @@ static void DrawMenu(const Page* pages)
     }
     g.dl->AddRectFilled(R.a, R.b, Paper(), rad);
     g.dl->AddRect(R.a, R.b, Ink(0.10f), rad, 0, 1.0f);
-    Logo(R.mid(), 11 * u, 1.0f, 1.0f - Clamp01(e * 3), 0.0f);      // the collapsed button shows the logo
+    Logo(logo_data::symbol, ImVec2(R.mid().x - 13 * u, R.mid().y - 13 * u), 26 * u,
+         1.0f - Clamp01(e * 3));      // only the collapsed button uses the compact symbol
 
     // The content keeps its final place and is revealed as the shape grows over it.
     const float a = Clamp01((e - 0.6f) / 0.35f);

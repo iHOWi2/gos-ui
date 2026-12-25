@@ -61,7 +61,7 @@ namespace ui
         Own_Widget                                  // a slider or picker took it, see Ctx::ownerId
     };
 
-    enum { F_Small, F_Body, F_Title, F_Head, F_Logo, F_Count };     // F_Head: card titles, F_Logo: wordmark of the splash screen
+    enum { F_Small, F_Body, F_Title, F_Head, F_Count };     // F_Head: card titles; the logo uses SVG paths
     enum Todo { Todo_None, Todo_Close };
 
     struct PageState

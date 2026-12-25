@@ -141,6 +141,23 @@ static void Drag(float x0, float y0, float x1, float y1, int frames, int hold = 
 static void Flick(float x0, float y0, float x1, float y1, int frames) { Drag(x0, y0, x1, y1, frames, 0); }
 #define CHECK(cond, ...) do { if (!(cond)) { FAILS++; printf("FAIL [%d] %s : ", FRAME, #cond); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+static void CheckWordmark(float x, float y, float width)
+{
+    const float height = width * 22.0f / 124.0f;
+    int blue = 0, red = 0;
+    float right = x;
+    for (const ImDrawList* dl : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : dl->VtxBuffer)
+            if (v.pos.x >= x - 1 && v.pos.x <= x + width + 1 && v.pos.y >= y - 1 && v.pos.y <= y + height + 1)
+            {
+                blue += v.col == IM_COL32(0, 102, 179, 255);
+                red += v.col == IM_COL32(238, 47, 83, 255);
+                if (v.col == IM_COL32(238, 47, 83, 255)) right = fmaxf(right, v.pos.x);
+            }
+    CHECK(blue > 100 && red > 100 && right > x + width * 0.98f,
+          "complete SVG wordmark: blue %d red %d width %.1f/%.1f", blue, red, right - x, width);
+}
+
 static const ImWchar RANGES[] = { 0x0020, 0x00FF, 0x0400, 0x045F, 0x2013, 0x2014, 0x20BD, 0x20BD, 0x2116, 0x2116, 0 };
 int main(int argc, char** argv)
 {
@@ -173,10 +190,16 @@ int main(int argc, char** argv)
     auto OnScreen = [&]() { return g.px.x >= -1 && g.py.x >= -1 && g.px.x + g.size.x <= W + 1 && g.py.x + g.size.y + 56 * g.u <= H + 1; };
 
     Run(2);  Snap("splash02");
-    CHECK(g.font[ui::F_Body]->FindGlyphNoFallback(0x20BD) && g.font[ui::F_Body]->FindGlyphNoFallback(0x0436) && g.font[ui::F_Head]->FindGlyphNoFallback(0x0416) && g.font[ui::F_Logo]->FindGlyphNoFallback(0x0443), "glyphs");
+    CHECK(g.font[ui::F_Body]->FindGlyphNoFallback(0x20BD) && g.font[ui::F_Body]->FindGlyphNoFallback(0x0436) && g.font[ui::F_Head]->FindGlyphNoFallback(0x0416), "glyphs");
     Run(20); Snap("splash22");
     Run(35); Snap("splash57");
     Run(40); Snap("splash97");
+    {
+        const float width = fminf(204 * g.u, g.size.x - 48 * g.u);
+        const float height = width * 22.0f / 124.0f;
+        CheckWordmark(g.px.x + (g.size.x - width) * 0.5f,
+                      g.py.x + (g.size.y - height) * 0.5f - 8 * g.u, width);
+    }
     CHECK(g.splashT < ui::kSplash, "splash still on %.2f", g.splashT);
     Tap(TileX(2), TileY()); Run(5);
     CHECK(g.page == 0, "dock is off during the splash");
@@ -184,6 +207,7 @@ int main(int argc, char** argv)
     Run(60); Snap("home");
     const float u = g.u;
     CHECK(g.splashT >= ui::kSplash && g.open && g.page == 0, "splash over");
+    CheckWordmark(PX(ui::kPad), PY(6), 112 * u);
     CHECK(fabsf(g.size.x / W - 0.40f) < 0.01f && OnScreen(), "width share %.3f", g.size.x / W);
     printf("u %.3f panel %.0fx%.0fu\n", u, g.size.x / u, g.size.y / u);
 
@@ -248,6 +272,7 @@ int main(int argc, char** argv)
     Page(5); Run(70); Snap("style");
     Tap(PR(70), PY(85 + 22 + 18)); Run(6); Snap("theme_mid"); Run(60); Snap("dark");
     CHECK(ui::GetStyle().theme == 1, "dark theme");
+    CheckWordmark(PX(ui::kPad), PY(6), 112 * u);
     { const float cell = fminf(34 * u, (g.size.x - 48 * u) / 8); Tap(PX(24) + cell * 1.5f, PY(85 + 58 + 22 + 19)); } Run(40); Snap("dark_blue");
     CHECK(ui::GetStyle().accent == 1, "accent %d", ui::GetStyle().accent);
     ui::GetStyle().accent = 0;
